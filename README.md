@@ -113,7 +113,7 @@ app.zuv.py
 |---|---|---|
 | `auto_update` | you | `true` install updates without asking, `false` never check, `null` ask |
 | `ssh_key` | you | path to a read-only deploy key for private repos |
-| `venv_dir` | you or zuv | where the virtualenv lives; `null` = `.zuv/app/.venv` (zuv fills it in on FAT32/exFAT, see below) |
+| `venv_dir` | you | where the virtualenv lives; `null` = `.zuv/app/.venv` (on FAT32/exFAT under Linux/macOS zuv uses the user cache instead, see below) |
 | `installed_build` | zuv | which build is unpacked in `.zuv/app/` |
 | `last_seen_version` | zuv | last update (ETag or git commit) seen, so you're asked once per release |
 
@@ -131,6 +131,15 @@ $env:ZUV_AUTO_UPDATE="0"; uv run app.zuv.py      # Windows PowerShell
 Two more env vars: `ZUV_DEBUG=1` shows what zuv is doing (git commands, ...), and `ZUV_CACHE_DIR=path`
 moves `.zuv/` somewhere else.
 
+Good to know:
+
+- The folder is named after the bundle's file name. Rename `app.zuv.py` and it starts fresh; the old
+  `.zuv/app/` (with its `data/`) stays where it was.
+- Two bundles with the same file name in one `ZUV_CACHE_DIR` share a folder and a `data/`. Give them
+  different names.
+- uv 0.4.30 or newer is needed to run bundles. If uv isn't on `PATH` (cron, systemd, Task Scheduler),
+  start it by full path: the bundle finds uv the same way.
+
 To forget settings, delete `.zuv/app.json`. Deleting `.zuv/app/` unpacks fresh on the next run, **including
 an empty data folder**, so back up `data/` first.
 
@@ -143,7 +152,7 @@ Bundles run from wherever you put them. zuv checks the disk on first run and aft
 | same drive as uv's cache (NTFS, ext4, APFS, ...) | nothing special: uv hardlinks packages, fast and small |
 | another drive than uv (uv on `C:`, app on `D:`) | installs in copy mode (hardlinks can't cross drives), no uv warning |
 | FAT32 / exFAT USB stick, Windows | copy mode |
-| FAT32 / exFAT, Linux / macOS | copy mode, and the virtualenv moves to the user cache (those disks can't hold the symlinks a venv needs); `venv_dir` records where |
+| FAT32 / exFAT, Linux / macOS | copy mode, and the virtualenv goes to the user cache (those disks can't hold the symlinks a venv needs); checked on every run, so a stick can move between machines |
 | network share (SMB / NFS) | copy mode |
 | read-only (CD, locked stick) | unpacks to the user cache instead: `%LOCALAPPDATA%\zuv`, `$XDG_CACHE_HOME/zuv` or `~/.cache/zuv` |
 

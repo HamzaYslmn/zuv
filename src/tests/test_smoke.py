@@ -2,13 +2,17 @@
 
     cd src && uv run --python 3.13 python -m unittest discover -s tests
 """
+import functools
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from zuv.build import resolve_update_source
@@ -26,16 +30,22 @@ print(f"py={sys.version_info.major}.{sys.version_info.minor} n={n} ✓ğü")
 """
 
 
-def write_project(folder: Path, version: str, main_py: str, zuv_options: str = "") -> None:
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def write_project(folder: Path, version: str, main_py: str, zuv_options: str = "",
+                  requires: str = ">=3.13") -> None:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "main.py").write_text(main_py, encoding="utf-8")
     (folder / "pyproject.toml").write_text(
-        f'[project]\nname = "smoke"\nversion = "{version}"\nrequires-python = ">=3.13"\ndependencies = []\n'
+        f'[project]\nname = "smoke"\nversion = "{version}"\nrequires-python = "{requires}"\ndependencies = []\n'
         f'[tool.zuv]\n{zuv_options}', encoding="utf-8")
 
 
-def run_bundle(bundle: Path, **env: str) -> str:
-    r = subprocess.run(["uv", "run", str(bundle)], env={**os.environ, "UV_PYTHON": PY, **env},
+def run_bundle(bundle: Path, uv: str = "uv", **env: str) -> str:
+    r = subprocess.run([uv, "run", str(bundle)], env={**os.environ, "UV_PYTHON": PY, **env},
                        capture_output=True, encoding="utf-8", timeout=600)
     assert r.returncode == 0, r.stderr
     return r.stdout.strip()
@@ -55,6 +65,60 @@ class Smoke(unittest.TestCase):
                 write_project(project, version, COUNTER)
                 self.assertEqual(main(["build", str(project), "-o", str(bundle)]), 0)
                 self.assertEqual(run_bundle(bundle), f"py={PY} n={expected} ✓ğü")
+
+    def test_old_python_patch_release(self):
+        """3.10.11 has no tarfile `filter=`; system Pythons this old are common."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project, bundle = Path(tmp) / "p", Path(tmp) / "out" / "app.zuv.py"
+            write_project(project, "1", "import sys; print(sys.version.split()[0])\n", requires=">=3.10")
+            self.assertEqual(main([str(project), "-o", str(bundle)]), 0)
+            self.assertEqual(run_bundle(bundle, UV_PYTHON="3.10.11"), "3.10.11")
+
+    def test_uv_not_on_path(self):
+        """cron / systemd / Task Scheduler start uv by its full path with a minimal PATH."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project, bundle = Path(tmp) / "p", Path(tmp) / "out" / "app.zuv.py"
+            write_project(project, "1", "print('ok')\n")
+            self.assertEqual(main([str(project), "-o", str(bundle)]), 0)
+            system_path = os.path.join(os.environ.get("SystemRoot", ""), "System32") if os.name == "nt" else "/usr/bin:/bin"
+            self.assertEqual(run_bundle(bundle, uv=shutil.which("uv"), PATH=system_path), "ok")
+
+    def test_update_from_https(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            project, bundle, served = Path(tmp) / "p", Path(tmp) / "out" / "app.zuv.py", Path(tmp) / "srv" / "app.zuv.py"
+            server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(served.parent)))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            url = f"http://127.0.0.1:{server.server_address[1]}/app.zuv.py"
+
+            def build(text, output):
+                write_project(project, "1", f"print({text!r})\n")
+                self.assertEqual(main([str(project), "-o", str(output)]), 0)
+                output.write_text(output.read_text(encoding="utf-8").replace(
+                    "'update': '', 'update_via': ''", f"'update': '{url}', 'update_via': 'https'"), encoding="utf-8")
+
+            uploads = []
+
+            def publish(content):  # each upload gets a newer Last-Modified, like a real release
+                uploads.append(content)
+                served.write_bytes(content)
+                stamp = served.stat().st_mtime + 10 * len(uploads)
+                os.utime(served, (stamp, stamp))
+
+            build("v1", bundle)
+            build("v2", served)
+            self.assertEqual(run_bundle(bundle), "v1")  # first run trusts its own copy
+            v2, before = served.read_bytes(), bundle.read_bytes()
+
+            publish(b"<html>404 page</html>")  # an error page or wrong asset must not replace the bundle
+            self.assertEqual(run_bundle(bundle, ZUV_AUTO_UPDATE="1"), "v1")
+            self.assertEqual(bundle.read_bytes(), before)
+
+            publish(v2)
+            self.assertEqual(run_bundle(bundle, ZUV_AUTO_UPDATE="1"), "v2")
+            if os.name != "nt":
+                self.assertTrue(os.access(bundle, os.X_OK))  # ./app.zuv.py keeps working
 
     def test_update_from_git_repo(self):
         """Same path as a private repo over SSH, using a local file:// remote."""
