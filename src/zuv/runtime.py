@@ -5,7 +5,7 @@ Works on Linux, macOS and Windows, on NTFS, ext4, APFS, FAT32, exFAT and network
 
     1. self-update: ask the update source whether a newer version exists
     2. unpack:      extract PAYLOAD to .zuv/<name>/, keeping the virtualenv and the data folder
-    3. run:         `uv run` the entry script
+    3. run:         `uv run` the entry script, with ZUV_BUNDLE and ZUV_SETTINGS set for the app
 
 Everything zuv remembers about a bundle lives in one settings file, .zuv/<name>.json.
 """
@@ -247,6 +247,7 @@ def main():
 
     cmd = [UV, "run", "--project", str(app_dir), str(app_dir / ZUV["entry"]), *sys.argv[1:]]
     env = uv_environment(app_dir, venv_location(app_dir, settings, name), installing)
+    env.update(ZUV_BUNDLE=str(script), ZUV_SETTINGS=str(settings_file))  # lets the app know it's bundled
     try:
         if os.name != "nt":  # become uv: Ctrl+C, SIGTERM and the exit code go straight to and from the app
             os.chdir(app_dir)

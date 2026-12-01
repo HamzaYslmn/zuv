@@ -59,6 +59,28 @@ Anything your app writes to `data/` is kept when you ship a new version. If you 
 Path("data/settings.json").write_text("...")   # still there after an update
 ```
 
+## Inside your app: am I bundled?
+
+A bundle starts your app with two extra env vars:
+
+| env var | value |
+|---|---|
+| `ZUV_BUNDLE` | full path of the `.zuv.py` file |
+| `ZUV_SETTINGS` | full path of its settings file, `.zuv/<name>.json` (see below) |
+
+```python
+import json, os
+from pathlib import Path
+
+if os.environ.get("ZUV_BUNDLE"):                       # running from a zuv bundle
+    settings = Path(os.environ["ZUV_SETTINGS"])
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    data["auto_update"] = False                        # e.g. an "updates off" switch in your app
+    settings.write_text(json.dumps(data, indent=2), encoding="utf-8")
+```
+
+Changes to `auto_update` apply the next time the bundle starts.
+
 ## Self-update
 
 Pick where new versions come from:

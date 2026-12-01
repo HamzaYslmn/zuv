@@ -74,14 +74,17 @@ class Smoke(unittest.TestCase):
             self.assertEqual(main([str(project), "-o", str(bundle)]), 0)
             self.assertEqual(run_bundle(bundle, UV_PYTHON="3.10.11"), "3.10.11")
 
-    def test_uv_not_on_path(self):
-        """cron / systemd / Task Scheduler start uv by its full path with a minimal PATH."""
+    def test_uv_not_on_path_and_app_env(self):
+        """cron / systemd / Task Scheduler start uv by its full path with a minimal PATH.
+        The app also gets ZUV_BUNDLE and ZUV_SETTINGS to detect the bundle."""
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # Windows may still lock the venv
             project, bundle = Path(tmp) / "p", Path(tmp) / "out" / "app.zuv.py"
-            write_project(project, "1", "print('ok')\n")
+            write_project(project, "1", "import os; print(os.environ['ZUV_BUNDLE']); print(os.environ['ZUV_SETTINGS'])\n")
             self.assertEqual(main([str(project), "-o", str(bundle)]), 0)
             system_path = os.path.join(os.environ.get("SystemRoot", ""), "System32") if os.name == "nt" else "/usr/bin:/bin"
-            self.assertEqual(run_bundle(bundle, uv=shutil.which("uv"), PATH=system_path), "ok")
+            seen_bundle, seen_settings = run_bundle(bundle, uv=shutil.which("uv"), PATH=system_path).splitlines()
+            self.assertEqual(Path(seen_bundle), bundle.resolve())
+            self.assertEqual(Path(seen_settings), bundle.resolve().parent / ".zuv" / "app.json")
 
     def test_update_from_https(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
