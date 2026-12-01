@@ -53,7 +53,7 @@ def run_bundle(bundle: Path, uv: str = "uv", **env: str) -> str:
 
 class Smoke(unittest.TestCase):
     def test_rebuild_keeps_data_and_utf8(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # Windows may still lock the venv
             project, bundle = Path(tmp) / "pröje", Path(tmp) / "çıktı" / "app.zuv.py"
             # A data folder left by zuv < 0.6 must be adopted, not lost.
             old = bundle.parent / ".zuv" / "data"
@@ -68,7 +68,7 @@ class Smoke(unittest.TestCase):
 
     def test_old_python_patch_release(self):
         """3.10.11 has no tarfile `filter=`; system Pythons this old are common."""
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # Windows may still lock the venv
             project, bundle = Path(tmp) / "p", Path(tmp) / "out" / "app.zuv.py"
             write_project(project, "1", "import sys; print(sys.version.split()[0])\n", requires=">=3.10")
             self.assertEqual(main([str(project), "-o", str(bundle)]), 0)
@@ -76,7 +76,7 @@ class Smoke(unittest.TestCase):
 
     def test_uv_not_on_path(self):
         """cron / systemd / Task Scheduler start uv by its full path with a minimal PATH."""
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # Windows may still lock the venv
             project, bundle = Path(tmp) / "p", Path(tmp) / "out" / "app.zuv.py"
             write_project(project, "1", "print('ok')\n")
             self.assertEqual(main([str(project), "-o", str(bundle)]), 0)
