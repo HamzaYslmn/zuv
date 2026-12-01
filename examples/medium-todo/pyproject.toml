@@ -1,0 +1,10 @@
+[project]
+name = "medium-todo"
+version = "1.0.0"
+description = "Terminal todo list: dependencies + data that survives updates"
+requires-python = ">=3.13"
+dependencies = ["rich>=13"]
+
+[tool.zuv]
+entry = "main.py"   # the script `uv run` starts
+data = "data"       # kept between updates; the shipped data/todos.json is only the first-run seed

@@ -1,0 +1,49 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # Build + run + rebuild bundles on every OS, CPU and supported Python
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]  # x64 + ARM (Linux, Apple Silicon)
+        python: ["3.13", "3.14", "3.15"]
+    runs-on: ${{ matrix.os }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Smoke test
+        working-directory: src
+        run: uv run python -m unittest discover -s tests -v
+      - name: Build every example, run basic-hello
+        shell: bash
+        run: |
+          for d in examples/*/; do uv run --project src python -m zuv "$d"; done
+          ZUV_AUTO_UPDATE=0 uv run dist/basic-hello.zuv.py CI
+
+  # Run a bundle from FAT32 and exFAT disks (no symlinks, no hardlinks)
+  filesystems:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Bundle on FAT32 and exFAT
+        run: |
+          sudo apt-get install -y dosfstools exfatprogs
+          uv run --project src python -m zuv examples/medium-todo -o medium-todo.zuv.py
+          for fs in vfat exfat; do
+            truncate -s 256M "$fs.img"
+            sudo "mkfs.$fs" "$fs.img"
+            sudo mkdir -p "/mnt/$fs"
+            sudo mount -o "loop,uid=$(id -u),gid=$(id -g)" "$fs.img" "/mnt/$fs"
+            cp medium-todo.zuv.py "/mnt/$fs/"
+            (cd "/mnt/$fs" && uv run medium-todo.zuv.py add "from $fs" && uv run medium-todo.zuv.py | grep "from $fs")
+            grep '"venv_dir": "' "/mnt/$fs/.zuv/medium-todo.json"  # the virtualenv moved off the FAT disk
+          done

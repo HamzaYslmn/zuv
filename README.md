@@ -2,137 +2,190 @@
 
 # zuv
 
-**Pack your uv project into one `.py` file.** Hand it over, drop it on a server, email it - `uv run app.zuv.py` and it works.
+**Turn a uv project into one `.py` file.** Send it to anyone with [uv](https://docs.astral.sh/uv/): `uv run app.zuv.py` and it works.
 
-## Why
+## Use it
 
-- **One file, no setup.** No zip + README + `requirements.txt` + venv dance. Recipient runs one command.
-- **Cross-platform, cross-Python.** Same file works on Windows / Linux / macOS and any Python minor version (bytecode is built on the target).
-- **Tiny.** ~10 KB even for a FastAPI app - deps install at first run, they're not embedded (unless you ask with `--deps`).
-- **Just uv.** No bespoke runtime, no PyInstaller-style freezing. The bundle is a PEP 723 script; `uv run` is the entrypoint.
+No install needed, run it with `uvx` inside your project folder:
 
-## Install
+```sh
+uvx zuv                 # builds dist/<folder>.zuv.py
+uv run dist/myapp.zuv.py
+```
+
+Or install it once:
 
 ```sh
 uv tool install zuv
+zuv path/to/project -o myapp.zuv.py
 ```
 
-## Quick start
+Requires Python 3.13+ to build (tested on 3.13, 3.14, 3.15). The app itself runs on whatever `requires-python` it asks for.
 
-```sh
-zuv build                       # -> ./dist/<name>.zuv.py
-uv run dist/<name>.zuv.py       # run it
-```
+## What you need
 
-`dist/` is wiped on every build. Bundles ship `.py` sources (no bytecode), so the same file works on any OS and any Python minor version. First run extracts into `dist/.zuv/<name>_<hash>/`, installs deps into a local `.venv`, runs your entry. Later runs skip extraction.
-
-## Commands
-
-### `zuv build [project] [flags]`
-
-| arg / flag       | what it does |
-|------------------|--------------|
-| `project`        | Path to the uv project (containing `pyproject.toml`). Default: current directory. |
-| `-o, --output`   | Output file path. Default: `./dist/<project-name>.zuv.py` (or `.zuv.zip` with `--zip`). |
-| `-e, --entry`    | Entry script relative to project root. Default: `[tool.zuv].entry`, then `src/main.py`, then `main.py`. |
-| `--zip`          | Wrap the `.zuv.py` in a `.zuv.zip` with `run.bat` (Windows) + `run.sh` (Unix/macOS) launchers. The launchers install `uv` from `https://astral.sh/uv` if missing, then run the bundle. For recipients with neither uv nor Python. |
-| `--deps [LIST]`  | Embed wheels for the locked deps so the bundle runs offline. Bare = current OS only. `all` = every supported platform. Comma list = pick from `windows`, `linux`, `linux-arm`, `macos`, `macos-arm`. Wheels are tied to the Python minor you build with. *Note:* wheels can't carry OS libs (`libGL`, `libpq`, …); on bare Linux, `apt install` what `ImportError` names. Prefer `-headless` variants. |
-| `--no-compile`   | Tell the loader to skip the first-run `.py` → `.pyc` compile. Cache stays as plain `.py`; per-import startup is slower. |
-| `--update-repo REPO`     | Make the bundle self-update from a GitHub or GitLab repo's **Releases**. Accepts a URL (`https://github.com/user/repo`, `https://gitlab.com/user/repo`) or shorthand (`user/repo` → GitHub, `gitlab:user/repo` → GitLab). On every startup it asks the Releases API for the named asset and the release's `tag_name`. If the bundled `[project] version` from pyproject and the remote tag both parse as dotted-int versions, the loader skips when local ≥ remote (no prompt for older or equal). Otherwise (e.g. rolling `latest` tag) it falls back to comparing the asset's id; prompts `install latest version? [Y/n]` when something changed. Declined versions are remembered. Non-TTY runs skip silently. Private repos: set `$GH_TOKEN` (GitHub) or `$GITLAB_TOKEN` (GitLab). `ZUV_NO_UPDATE=1` disables. |
-| `--update-tag TAG`       | Release tag to fetch the asset from. Default: `latest` (special value: hits the provider's `/releases/latest` endpoint). Use a fixed tag to pin recipients to one release. |
-| `--update-file FILENAME` | Asset filename inside the release. Default: `<output-stem>.zuv.py`. Lets one release host several bundles (e.g. `fastapi.zuv.py`, `dashboard.zuv.py`). |
-
-### `zuv run <file> [-- script-args...]`
-
-Thin wrapper around `uv run <file>`. Identical to running the bundle directly with uv.
-
-### `zuv inspect <file>`
-
-Print the entry, build hash, sha256, PEP 723 metadata, and a summary of the embedded loader bytecode. Payload is elided.
-
-### `zuv clean [target]`
-
-Remove every `.zuv/` extraction cache under `target` (default: cwd). `target` can be a directory or a built `.zuv.py` (its parent is used). Persistent volumes (see below) are **kept** by default; pass `--data` to also wipe them.
-
-### `zuv volume <locate|wipe|backup> <file>`
-
-Developer helpers for a bundle's persistent volume (see [Persistent storage](#persistent-storage-volumes)).
-
-- `locate <file>` - print the on-disk host path of the volume.
-- `wipe <file> [-y]` - delete the volume (prompts unless `-y`).
-- `backup <file> [-o OUT]` - write a `tar.gz` of the volume contents.
-
-## Runtime env vars
-
-| var                       | default       | purpose |
-|---------------------------|---------------|---------|
-| `ZUV_CACHE_DIR`           | next to script | Override where the bundle extracts. |
-| `ZUV_MAX_EXTRACT_BYTES`   | 2 GiB         | Decompression-bomb cap. |
-| `ZUV_NO_UPDATE`           | (unset)       | If set, disables the `--update-repo` self-update check at startup. |
-| `GH_TOKEN` / `GITHUB_TOKEN` | (unset)     | Sent as `Authorization: Bearer …` on GitHub update checks. Required for private GitHub repos. |
-| `GITLAB_TOKEN`            | (unset)       | Sent as `PRIVATE-TOKEN: …` on GitLab update checks. Required for private GitLab repos. |
-
-If the script's directory isn't writable, the loader falls back to `$XDG_CACHE_HOME/zuv` / `%LOCALAPPDATA%\zuv` / `~/.cache/zuv`. Persistent volumes follow the same root.
-
-## How it works (1 paragraph)
-
-The output is a PEP 723 script: metadata, a base85-encoded `tar.xz` of your project (`_ZUV_PAYLOAD`), and a tiny loader (`_ZUV_LOADER`) that verifies the sha256, extracts into `.zuv/<stem>_<hash>/`, and runs `uv run --project <extracted> <entry>`. Deps install at first run, so the bundle stays small.
-
-## Persistent storage (volumes)
-
-### Standard project layout
-
-The recommended layout for a `zuv`-friendly project keeps source, persistent
-data, and project metadata in clearly separated places:
+A normal uv project:
 
 ```
-myproject/
-  pyproject.toml      # project metadata + [tool.zuv]
-  .python-version
-  src/                # all source code
-    main.py
-    api/
-    frontend/
-  data/               # persistent storage (declared as the volume)
+myapp/
+  pyproject.toml
+  uv.lock
+  main.py         # or src/main.py, found automatically
+  data/           # optional: kept between updates
 ```
 
-With `[tool.zuv] volume = "data"`, the `data/` directory is mounted as a
-persistent host folder at runtime, so anything the app writes there survives
-rebuilds and version upgrades. Everything else under the project (sources,
-lockfile, `.venv`) is treated as ephemeral and may be re-extracted between
-versions.
-
-Without a volume, every new build of a bundle extracts into a fresh `.zuv/<stem>_<build_id>/` directory and the previous cache is garbage-collected on first run, so anything the app wrote inside its project tree is lost on upgrade.
-
-Declare a volume in your project's `pyproject.toml`:
+Add a `[tool.zuv]` section to `pyproject.toml` so anyone reading it knows how the bundle behaves.
+Every key has a default, but writing them out is recommended (all [examples](examples) do):
 
 ```toml
+[project]
+name = "myapp"
+version = "1.0.0"
+requires-python = ">=3.13"   # the bundle picks a matching Python
+dependencies = ["rich"]
+
 [tool.zuv]
-volume = "data"
+entry = "main.py"            # script to run; default: src/main.py or main.py
+data = "data"                # folder kept between updates; default "data", "" = none
+update = "user/repo"         # optional self-update source, same as --update (see below)
+auto_update = true           # optional: install updates without asking; false = never check
 ```
 
-- `volume` is a relative path inside the project (no `..`, no absolute paths). One per project.
-- At runtime the loader mounts `<script_dir>/.zuv/<volume_path>/` at `<extracted>/<volume>` via a symlink (POSIX) or junction (Windows, no admin / no Dev Mode required).
-- The host folder is **persistent**: it is not part of any `<stem>_<build_id>/` cache, so `zuv clean` and version upgrades leave it untouched.
-- App code keeps using the same relative path (e.g. `Path("data/app.db")`); mounting is transparent.
+## Data that survives updates
 
-**Seeding (Docker-style):** if your project ships content under `<volume>/` (e.g. a default SQLite file), the **first** extraction promotes that content into the persistent volume. Subsequent versions never re-seed, so user data is preserved.
+Anything your app writes to `data/` is kept when you ship a new version. If you ship files in `data/` they're used as the starting content, the first time only.
 
-**Cleanup:**
-- `zuv clean` keeps volumes.
-- `zuv clean --data` also wipes volume directories.
-- `zuv volume wipe app.zuv.py` wipes one bundle's volume.
+```python
+Path("data/settings.json").write_text("...")   # still there after an update
+```
 
-**Filesystem support:** mounting needs a filesystem that allows symlinks (POSIX) or junctions (NTFS on Windows). It will fail on FAT32 / exFAT USB sticks, some SMB / network shares, and some VM shared folders. If the bundle lives on such a volume, set `ZUV_CACHE_DIR` to a path on a normal local disk (e.g. `%LOCALAPPDATA%\zuv` on Windows or `~/.cache/zuv` on Linux/macOS); the volume will then mount under that path while the bundle itself stays on the original drive. If both fail, the loader prints a warning and the app runs without persistence (data stays inside the per-build extract dir and is lost on upgrade).
+## Self-update
 
-## Caveat
+Pick where new versions come from:
 
-Don't name your project the same as one of its dependencies (`fastapi` depending on `fastapi` confuses uv). Use `fastapi-example` or similar.
+```sh
+zuv --update user/repo                       # public: latest GitHub release
+zuv --update git@github.com:org/app.git      # private: git over SSH
+zuv --update git@github.com:org/app.git#prod # private, a specific branch
+zuv --update                                 # this repo's origin (SSH origin = private mode)
+```
+
+**Public (GitHub releases).** Upload the built file to a release with the same file name. On start the
+bundle checks the release's download link (no API calls, so no rate limits) and asks before installing.
+
+**Private (SSH).** Nothing to upload: push to the repo. On start the bundle runs `git ls-remote` to see
+the latest commit; when it changed, it clones that commit and rebuilds itself with zuv. Give each machine
+a read-only deploy key:
+
+```sh
+ZUV_SSH_KEY=~/.ssh/app_deploy_key uv run app.zuv.py
+```
+
+Or set `"ssh_key"` in the bundle's settings file (below). Without a key, git uses the machine's normal SSH setup (`~/.ssh`, ssh-agent).
+
+## Settings and files on disk
+
+Next to the bundle, zuv keeps one folder and one settings file per bundle. Same layout on Linux, macOS and
+Windows, x64 or ARM:
+
+```
+app.zuv.py
+.zuv/
+  app.json        settings + what zuv remembers (edit it freely)
+  app/            the unpacked project: replaced on update, except...
+    .venv/        ...the virtualenv (only changed packages reinstall)
+    data/         ...and your data folder
+```
+
+`.zuv/app.json`:
+
+```json
+{
+  "auto_update": null,
+  "ssh_key": null,
+  "venv_dir": null,
+  "installed_build": "4f1c0d2e9a7b3c11",
+  "last_seen_version": "\"0x8DEC97EC8C11BE1\""
+}
+```
+
+| key | who sets it | meaning |
+|---|---|---|
+| `auto_update` | you | `true` install updates without asking, `false` never check, `null` ask |
+| `ssh_key` | you | path to a read-only deploy key for private repos |
+| `venv_dir` | you or zuv | where the virtualenv lives; `null` = `.zuv/app/.venv` (zuv fills it in on FAT32/exFAT, see below) |
+| `installed_build` | zuv | which build is unpacked in `.zuv/app/` |
+| `last_seen_version` | zuv | last update (ETag or git commit) seen, so you're asked once per release |
+
+Each setting can come from three places; the first one set wins:
+
+1. an env var for one run or one service: `ZUV_AUTO_UPDATE=1|0`, `ZUV_SSH_KEY=path`
+2. `.zuv/app.json` on that machine
+3. `[tool.zuv] auto_update` in `pyproject.toml`, the developer's default
+
+```sh
+ZUV_AUTO_UPDATE=0 uv run app.zuv.py              # macOS / Linux, this run only
+$env:ZUV_AUTO_UPDATE="0"; uv run app.zuv.py      # Windows PowerShell
+```
+
+Two more env vars: `ZUV_DEBUG=1` shows what zuv is doing (git commands, ...), and `ZUV_CACHE_DIR=path`
+moves `.zuv/` somewhere else.
+
+To forget settings, delete `.zuv/app.json`. Deleting `.zuv/app/` unpacks fresh on the next run, **including
+an empty data folder**, so back up `data/` first.
+
+## Any disk, any drive
+
+Bundles run from wherever you put them. zuv checks the disk on first run and after updates, and adapts:
+
+| where the bundle sits | what zuv does |
+|---|---|
+| same drive as uv's cache (NTFS, ext4, APFS, ...) | nothing special: uv hardlinks packages, fast and small |
+| another drive than uv (uv on `C:`, app on `D:`) | installs in copy mode (hardlinks can't cross drives), no uv warning |
+| FAT32 / exFAT USB stick, Windows | copy mode |
+| FAT32 / exFAT, Linux / macOS | copy mode, and the virtualenv moves to the user cache (those disks can't hold the symlinks a venv needs); `venv_dir` records where |
+| network share (SMB / NFS) | copy mode |
+| read-only (CD, locked stick) | unpacks to the user cache instead: `%LOCALAPPDATA%\zuv`, `$XDG_CACHE_HOME/zuv` or `~/.cache/zuv` |
+
+Windows has a 260-character path limit unless long paths are enabled. If a deep folder hits it, set
+`ZUV_CACHE_DIR` to a short path like `C:\zuv`.
+
+## How it works
+
+The output is a PEP 723 script: your project compressed inside it, plus a small runtime that unpacks, updates and runs it. Inside a git repo, files your `.gitignore` excludes are left out; outside git everything is packed except `.venv`, caches and `dist/`. `.env` files never ship. On first run it unpacks to a `.zuv/` folder next to the file (or `$ZUV_CACHE_DIR`) and runs `uv run`. Dependencies install on first run, so bundles stay tiny (the FastAPI example is ~30 KB). Peek at any bundle with `head -5 app.zuv.py`.
+
+## Upgrading from 0.5
+
+- `zuv build ...` still works. `--update-repo` is now `--update`. `[tool.zuv] volume` is now `data` (old name still read).
+- Dropped: `--zip`, `--deps`, `--no-compile`, GitLab shorthand (pass a full URL instead), and the `inspect`, `clean`, `volume` and `run` commands.
+- `ZUV_NO_UPDATE=1` is now `ZUV_AUTO_UPDATE=0`. Careful: bundles built with 0.5 read *any* `ZUV_AUTO_UPDATE` value as "install", so keep `ZUV_NO_UPDATE=1` for those until they're rebuilt.
+- Old data volumes move into the new layout automatically on first run. Left over and unused: `.zuv/<name>_<hash>/`
+  folders (remove the `data` junction inside first), `.zuv/uv-cache/`, `.zuv-link-mode` and `.zuv-update-known-sha`.
 
 ## Examples
 
+Three projects, from simplest to a full app ([examples/](examples)):
+
+| example | shows |
+|---|---|
+| [basic-hello](examples/basic-hello) | one file, no dependencies, UTF-8 output |
+| [medium-todo](examples/medium-todo) | a dependency, data that survives updates |
+| [hard-webapp](examples/hard-webapp) | modular FastAPI + SQLite, optional Cython, `.gitignore`, self-update |
+
 ```sh
-zuv build examples/bigtest && uv run dist/bigtest.zuv.py
-zuv build examples/fastapi && uv run dist/fastapi.zuv.py
+uvx zuv examples/basic-hello && uv run dist/basic-hello.zuv.py
 ```
 
+## Colors and UTF-8
+
+Output is colored on Windows, macOS and Linux terminals, plain when piped. `NO_COLOR=1` turns colors off,
+`FORCE_COLOR=1` forces them on. Text is UTF-8 everywhere: zuv's output, file names in your project, and your
+app (bundles run with `PYTHONUTF8=1`, so `open()` and `print()` default to UTF-8 on Windows too).
+
+## License
+
+[Attribution & Sponsor License](LICENSE): free for personal, non-commercial use. Bundles you build with zuv
+are yours, for any purpose, commercial included (section 6). For commercial use of zuv itself, get in touch.
+
+Originally created by Hamza Yeşilmen ([HamzaYslmn](https://github.com/HamzaYslmn)).
+Sponsor: https://github.com/sponsors/HamzaYslmn

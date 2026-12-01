@@ -11,3 +11,4 @@ wheels/
 
 /test/app/
 .claude
+/src/uv.lock

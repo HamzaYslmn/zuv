@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>zuv notes</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 36rem; margin: 3rem auto; padding: 0 1rem; color: #222; }
+    form { display: flex; gap: .5rem; }
+    input { flex: 1; padding: .5rem; font: inherit; }
+    button { padding: .5rem 1rem; font: inherit; cursor: pointer; }
+    li { display: flex; justify-content: space-between; padding: .5rem 0; border-bottom: 1px solid #eee; }
+    small { color: #888; }
+  </style>
+</head>
+<body>
+  <h1>Notes</h1>
+  <form id="add">
+    <input id="text" placeholder="Write a note…" autofocus>
+    <button>Add</button>
+  </form>
+  <ul id="notes"></ul>
+  <p><small id="stats"></small></p>
+  <script>
+    const list = document.getElementById("notes");
+    async function load() {
+      const notes = await (await fetch("/api/notes")).json();
+      const s = await (await fetch("/api/stats")).json();
+      document.getElementById("stats").textContent = `${s.notes} notes · ${s.words} words · counted by ${s.engine}`;
+      list.replaceChildren(...notes.map(n => {
+        const li = document.createElement("li");
+        li.innerHTML = `<span></span><button aria-label="Delete">✕</button>`;
+        li.firstChild.textContent = n.text;
+        li.lastChild.onclick = async () => { await fetch(`/api/notes/${n.id}`, { method: "DELETE" }); load(); };
+        return li;
+      }));
+      if (!notes.length) list.innerHTML = "<small>No notes yet.</small>";
+    }
+    document.getElementById("add").onsubmit = async e => {
+      e.preventDefault();
+      const text = document.getElementById("text");
+      if (!text.value.trim()) return;
+      await fetch("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text.value }) });
+      text.value = "";
+      load();
+    };
+    load();
+  </script>
+</body>
+</html>

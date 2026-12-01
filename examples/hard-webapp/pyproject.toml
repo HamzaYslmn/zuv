@@ -1,0 +1,18 @@
+[project]
+name = "hard-webapp"
+version = "1.0.0"
+description = "Notes web app: modular FastAPI + SQLite + optional Cython, persistent data, self-update"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "cython>=3",       # compiles src/cython_helpers on first run (optional, falls back to Python)
+    "setuptools>=70",  # build_ext for the Cython module
+]
+
+[tool.zuv]
+entry = "src/main.py"   # the script `uv run` starts
+data = "data"           # notes.db lives here and survives updates
+update = "HamzaYslmn/zuv"   # self-update from this repo's `latest` GitHub release (asset hard-webapp.zuv.py)
+# auto_update = true        # install updates without asking (false = never check, leave out = ask)
+# Private repo instead? update = "git@github.com:your-name/your-repo.git" + a deploy key (ZUV_SSH_KEY).
