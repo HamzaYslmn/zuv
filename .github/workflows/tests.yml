@@ -1,0 +1,95 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # Build + run + rebuild bundles on every OS, CPU and supported Python
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]  # x64 + ARM everywhere
+        python: ["3.13", "3.14", "3.15"]
+    runs-on: ${{ matrix.os }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Smoke test
+        working-directory: src
+        run: uv run python -m unittest discover -s tests -v
+      - name: Build every example, run basic-hello
+        shell: bash
+        run: |
+          for d in examples/*/; do uv run --project src python -m zuv "$d"; done
+          ZUV_AUTO_UPDATE=0 uv run dist/basic-hello.zuv.py CI
+
+  # Run a bundle from FAT32 and exFAT disks (no symlinks, no hardlinks)
+  filesystems:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Bundle on FAT32 and exFAT
+        run: |
+          sudo apt-get install -y dosfstools exfatprogs
+          uv run --project src python -m zuv examples/medium-todo -o medium-todo.zuv.py
+          for fs in vfat exfat; do
+            truncate -s 256M "$fs.img"
+            sudo "mkfs.$fs" "$fs.img"
+            sudo mkdir -p "/mnt/$fs"
+            sudo mount -o "loop,uid=$(id -u),gid=$(id -g)" "$fs.img" "/mnt/$fs"
+            cp medium-todo.zuv.py "/mnt/$fs/"
+            (cd "/mnt/$fs" && uv run medium-todo.zuv.py add "from $fs" && uv run medium-todo.zuv.py | grep "from $fs")
+            test ! -e "/mnt/$fs/.zuv/medium-todo/.venv"  # the virtualenv lives off the FAT disk
+            # same stick on "another machine": a fresh user cache must still work
+            (cd "/mnt/$fs" && XDG_CACHE_HOME="$(mktemp -d)" uv run medium-todo.zuv.py | grep "from $fs")
+          done
+
+  # Alpine Linux (musl). JavaScript actions don't run in Alpine containers, so use plain docker.
+  alpine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bundle on Alpine
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w alpine:latest sh -euc '
+            apk add --no-cache curl git
+            curl -LsSf https://astral.sh/uv/install.sh | sh
+            export PATH="$HOME/.local/bin:$PATH"
+            uv run --project src python -m zuv examples/basic-hello -o /tmp/hello.zuv.py
+            ZUV_AUTO_UPDATE=0 uv run /tmp/hello.zuv.py alpine | grep alpine'
+
+  # Ctrl+C / SIGTERM must reach the app so it can shut down cleanly before the launcher exits
+  signals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: SIGTERM reaches the app
+        run: |
+          mkdir sig
+          printf '[project]\nname = "sig"\nversion = "1"\nrequires-python = ">=3.13"\n' > sig/pyproject.toml
+          cat > sig/main.py <<'EOF'
+          import pathlib, signal, sys, time
+          def stop(*_):
+              time.sleep(2)
+              pathlib.Path("/tmp/zuv-stopped").write_text("ok")
+              sys.exit(0)
+          signal.signal(signal.SIGTERM, stop)
+          signal.signal(signal.SIGINT, stop)
+          print("ready", flush=True)
+          time.sleep(60)
+          EOF
+          uv run --project src python -m zuv sig -o sig.zuv.py
+          ZUV_AUTO_UPDATE=0 uv run sig.zuv.py > sig.log 2>&1 &
+          pid=$!
+          timeout 120 sh -c 'until grep -q ready sig.log; do sleep 1; done'
+          kill -TERM "$pid"
+          wait "$pid" || true
+          cat sig.log
+          test -f /tmp/zuv-stopped  # the app finished shutting down before the launcher exited

@@ -1,0 +1,8 @@
+# Your local test database must not ship inside the bundle.
+data/
+
+# Cython output: built on each machine for its own platform and Python.
+*.c
+*.so
+*.pyd
+build/

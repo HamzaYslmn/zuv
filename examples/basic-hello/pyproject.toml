@@ -1,0 +1,10 @@
+[project]
+name = "basic-hello"
+version = "1.0.0"
+description = "Smallest possible zuv example"
+requires-python = ">=3.13"
+dependencies = []
+
+[tool.zuv]
+entry = "main.py"   # the script `uv run` starts (found automatically, written out for clarity)
+data = ""           # no folder to keep between updates

@@ -1,11 +1,11 @@
 [project]
 name = "zuv"
-version = "0.5.6"
 description = "Bundle any uv project into a single runnable .py file."
 requires-python = ">=3.13"
 dependencies = []
-dynamic = ["readme"]
-license = "MIT"
+dynamic = ["version", "readme"]
+license = "LicenseRef-Attribution-Sponsor-1.0"
+license-files = ["LICENSE"]
 authors = [{name = "HamzaYslmn"}]
 keywords = ["uv", "bundle", "pep723", "packaging", "single-file"]
 classifiers = [
@@ -13,6 +13,9 @@ classifiers = [
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Software Development :: Build Tools",
 ]
 
@@ -27,6 +30,9 @@ zuv = "zuv.cli:main"
 [build-system]
 requires = ["hatchling", "hatch-fancy-pypi-readme"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "zuv/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["zuv"]
