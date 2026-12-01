@@ -99,9 +99,12 @@ def hardlinks_work(source_dir, target_dir):
 
 def run_git(ssh_key, *args, timeout=120):
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    ssh = "ssh -o ConnectTimeout=30"  # an unreachable host fails after 30 s instead of hanging ~2 min (Linux)
     if ssh_key:  # read-only deploy key for a private repo
-        env["GIT_SSH_COMMAND"] = (f'ssh -i "{ssh_key}" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new '
-                                  "-o ConnectTimeout=30")
+        env["GIT_SSH_COMMAND"] = f'{ssh} -i "{ssh_key}" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new'
+    elif "GIT_SSH_COMMAND" not in env and not subprocess.run(
+            ["git", "config", "--get", "core.sshCommand"], capture_output=True, encoding="utf-8").stdout.strip():
+        env["GIT_SSH_COMMAND"] = ssh  # only when the user hasn't set up their own ssh command
     log.debug("git " + " ".join(args))
     return subprocess.run(["git", *args], env=env, capture_output=True, encoding="utf-8",
                           check=True, timeout=timeout).stdout
@@ -110,7 +113,7 @@ def run_git(ssh_key, *args, timeout=120):
 def fetch_latest_version(ssh_key):
     """A value that changes whenever a new version is published: a commit or an ETag."""
     if ZUV["update_via"] == "git":
-        out = run_git(ssh_key, "ls-remote", GIT_REPO, GIT_BRANCH or "HEAD", timeout=15)
+        out = run_git(ssh_key, "ls-remote", GIT_REPO, GIT_BRANCH or "HEAD", timeout=60)
         return out.split()[0] if out else ""
     with urllib.request.urlopen(urllib.request.Request(ZUV["update"], method="HEAD"), timeout=5) as r:
         return r.headers.get("ETag") or r.headers.get("Last-Modified", "")
