@@ -7,4 +7,4 @@ dependencies = []
 
 [tool.zuv]
 entry = "main.py"   # the script `uv run` starts (found automatically, written out for clarity)
-data = ""           # no folder to keep between updates
+volume = ""         # no folder to keep between updates

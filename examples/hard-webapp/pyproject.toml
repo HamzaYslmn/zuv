@@ -12,7 +12,7 @@ dependencies = [
 
 [tool.zuv]
 entry = "src/main.py"   # the script `uv run` starts
-data = "data"           # notes.db lives here and survives updates
+volume = "data"         # notes.db lives here and survives updates
 update = "HamzaYslmn/zuv"   # self-update from this repo's `latest` GitHub release (asset hard-webapp.zuv.py)
 # auto_update = true        # install updates without asking (false = never check, leave out = ask)
 # Private repo instead? update = "git@github.com:your-name/your-repo.git" + a deploy key (ZUV_SSH_KEY).

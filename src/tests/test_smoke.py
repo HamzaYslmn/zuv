@@ -148,6 +148,16 @@ class Smoke(unittest.TestCase):
             self.assertEqual(run_bundle(bundle, ZUV_AUTO_UPDATE="1", ZUV_BUILDER=str(ZUV_SOURCE)), "v2")
             self.assertEqual(run_bundle(bundle), "v2")
 
+    def test_volume_setting(self):
+        """`volume` is the key; `data` (zuv 0.6.0-0.6.1) still works."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            project, bundle = Path(tmp) / "p", Path(tmp) / "app.zuv.py"
+            for options, expected in (('volume = "store"\n', "store"), ('data = "old"\n', "old"),
+                                      ('volume = "new"\ndata = "old"\n', "new"), ("", "data")):
+                write_project(project, "1", "print(1)\n", options)
+                self.assertEqual(main([str(project), "-o", str(bundle)]), 0)
+                self.assertIn(f"'volume': '{expected}'", bundle.read_text(encoding="utf-8"))
+
     def test_update_sources(self):
         release = "https://github.com/u/r/releases/latest/download/a.zuv.py"
         for spec in ("u/r", "https://github.com/u/r", "https://github.com/u/r.git"):
