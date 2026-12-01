@@ -1,6 +1,6 @@
 [project]
 name = "hard-webapp"
-version = "1.0.0"
+version = "1.0.1"
 description = "Notes web app: modular FastAPI + SQLite + optional Cython, persistent data, self-update"
 requires-python = ">=3.13"
 dependencies = [
