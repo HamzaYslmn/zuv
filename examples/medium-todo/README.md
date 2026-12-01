@@ -5,7 +5,7 @@ a dependency ([rich](https://github.com/Textualize/rich)) and **data that surviv
 
 ```
 medium-todo/
-  pyproject.toml     dependencies = ["rich"], [tool.zuv] data = "data"
+  pyproject.toml     dependencies = ["rich"], [tool.zuv] volume = "data"
   uv.lock            exact versions, so every machine gets the same rich
   main.py
   data/todos.json    starting todos, shipped once
@@ -34,4 +34,4 @@ They aren't inside the file: the bundle stays ~13 KB. On first run uv installs t
 
 Try it: add a todo, change `version` in `pyproject.toml`, rebuild, run again. Your todo is still there.
 
-Want a different folder? Set `[tool.zuv] data = "storage"`.
+Want a different folder? Set `[tool.zuv] volume = "storage"`.

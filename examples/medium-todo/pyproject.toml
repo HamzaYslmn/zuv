@@ -7,4 +7,4 @@ dependencies = ["rich>=13"]
 
 [tool.zuv]
 entry = "main.py"   # the script `uv run` starts
-data = "data"       # kept between updates; the shipped data/todos.json is only the first-run seed
+volume = "data"     # kept between updates; the shipped data/todos.json is only the first-run seed

@@ -5,7 +5,7 @@ module, env config and self-updates. Builds on [medium-todo](../medium-todo).
 
 ```
 hard-webapp/
-  pyproject.toml         [tool.zuv] entry, data, update = "HamzaYslmn/zuv"
+  pyproject.toml         [tool.zuv] entry, volume, update = "HamzaYslmn/zuv"
   uv.lock
   .gitignore             data/ and Cython output stay out of the bundle
   src/

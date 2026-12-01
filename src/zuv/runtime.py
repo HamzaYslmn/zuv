@@ -4,7 +4,7 @@ Never imported by the zuv package. Runs on the app's Python (3.10+), stdlib only
 Works on Linux, macOS and Windows, on NTFS, ext4, APFS, FAT32, exFAT and network shares.
 
     1. self-update: ask the update source whether a newer version exists
-    2. unpack:      extract PAYLOAD to .zuv/<name>/, keeping the virtualenv and the data folder
+    2. unpack:      extract PAYLOAD to .zuv/<name>/, keeping the virtualenv and the volume folder
     3. run:         `uv run` the entry script, with ZUV_BUNDLE and ZUV_SETTINGS set for the app
 
 Everything zuv remembers about a bundle lives in one settings file, .zuv/<name>.json.
@@ -174,18 +174,18 @@ def self_update(script, settings, settings_file):
 
 
 def unpack(folder, app_dir):
-    data = ZUV["data"]
-    old_data = folder / data
-    if data and (old_data / ".zuv-volume").exists() and not (app_dir / data).exists():
+    volume = ZUV["volume"]
+    old_volume = folder / volume
+    if volume and (old_volume / ".zuv-volume").exists() and not (app_dir / volume).exists():
         app_dir.mkdir(parents=True, exist_ok=True)
-        old_data.rename(app_dir / data)  # zuv < 0.6 kept the data folder at .zuv/<data>
+        old_volume.rename(app_dir / volume)  # zuv < 0.6 kept the volume at .zuv/<volume>
     if app_dir.exists():
         for path in app_dir.iterdir():
-            if path.name not in (".venv", data):
+            if path.name not in (".venv", volume):
                 shutil.rmtree(path) if path.is_dir() else path.unlink()
-    keep_data = data and (app_dir / data).exists()  # shipped data/ is only the first-run seed
+    keep_volume = volume and (app_dir / volume).exists()  # what you ship there is only the first-run seed
     with tarfile.open(fileobj=io.BytesIO(base64.b85decode(PAYLOAD))) as tar:
-        members = [m for m in tar if not (keep_data and m.name.split("/")[0] == data)]
+        members = [m for m in tar if not (keep_volume and m.name.split("/")[0] == volume)]
         safe = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}  # missing before 3.10.12 / 3.11.4
         tar.extractall(app_dir, members, **safe)
 
@@ -204,7 +204,9 @@ def venv_location(app_dir, settings, name):
 
 def uv_environment(app_dir, venv_dir, installing):
     """Environment for `uv run`, adjusted to the disk the app sits on."""
-    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH")}
+    # The caller's venv settings would point uv at someone else's environment.
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "PYTHONHOME", "PYTHONPATH")}
     env.setdefault("PYTHONUTF8", "1")
     venv = Path(venv_dir or app_dir / ".venv")
     if venv_dir:
@@ -234,7 +236,7 @@ def main():
         if settings["installed_build"] is None:
             log.info(f"setting up {ZUV['name']} {ZUV['version']} (first run, dependencies install once)")
         else:
-            kept = f", keeping {ZUV['data']}/" if ZUV["data"] else ""
+            kept = f", keeping {ZUV['volume']}/" if ZUV["volume"] else ""
             log.info(f"updating {ZUV['name']} to {ZUV['version']}{kept}")
         try:
             unpack(folder, app_dir)

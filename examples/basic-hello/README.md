@@ -4,7 +4,7 @@ One file, no dependencies. Start here.
 
 ```
 basic-hello/
-  pyproject.toml   name, version, requires-python + [tool.zuv] entry, data
+  pyproject.toml   name, version, requires-python + [tool.zuv] entry, volume
   uv.lock
   main.py          the entry script
 ```

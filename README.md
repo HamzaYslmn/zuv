@@ -46,7 +46,7 @@ dependencies = ["rich"]
 
 [tool.zuv]
 entry = "main.py"            # script to run; default: src/main.py or main.py
-data = "data"                # folder kept between updates; default "data", "" = none
+volume = "data"              # folder kept between updates, like a Docker volume; default "data", "" = none
 update = "user/repo"         # optional self-update source, same as --update (see below)
 auto_update = true           # optional: install updates without asking; false = never check
 ```
@@ -58,6 +58,9 @@ Anything your app writes to `data/` is kept when you ship a new version. If you 
 ```python
 Path("data/settings.json").write_text("...")   # still there after an update
 ```
+
+That folder is the bundle's **volume**, like a Docker volume. Pick another one with `[tool.zuv] volume = "storage"`,
+or turn it off with `volume = ""`.
 
 ## Inside your app: am I bundled?
 
@@ -187,7 +190,7 @@ The output is a PEP 723 script: your project compressed inside it, plus a small 
 
 ## Upgrading from 0.5
 
-- `zuv build ...` still works. `--update-repo` is now `--update`. `[tool.zuv] volume` is now `data` (old name still read).
+- `zuv build ...` still works. `--update-repo` is now `--update`. `[tool.zuv] volume` works as before.
 - Dropped: `--zip`, `--deps`, `--no-compile`, GitLab shorthand (pass a full URL instead), and the `inspect`, `clean`, `volume` and `run` commands.
 - `ZUV_NO_UPDATE=1` is now `ZUV_AUTO_UPDATE=0`. Careful: bundles built with 0.5 read *any* `ZUV_AUTO_UPDATE` value as "install", so keep `ZUV_NO_UPDATE=1` for those until they're rebuilt.
 - Old data volumes move into the new layout automatically on first run. Left over and unused: `.zuv/<name>_<hash>/`

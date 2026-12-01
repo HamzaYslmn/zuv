@@ -102,9 +102,9 @@ def build_bundle(project: Path, output: Path, update: str | bool | None = None) 
     entry = options.get("entry") or next((e for e in ENTRY_CANDIDATES if (project / e).is_file()), "")
     if not (project / entry).is_file():
         raise BuildError(f"no entry script: add one of {', '.join(ENTRY_CANDIDATES)} or set [tool.zuv] entry")
-    data = options.get("data", options.get("volume", "data"))  # "volume" is the zuv < 0.6 name
-    if data and (Path(data).name != data or data in (".", "..")):
-        raise BuildError(f"[tool.zuv] data must be a top-level folder name, got {data!r}")
+    volume = options.get("volume", options.get("data", "data"))  # "data" was the zuv 0.6.0-0.6.1 name
+    if volume and (Path(volume).name != volume or volume in (".", "..")):
+        raise BuildError(f"[tool.zuv] volume must be a top-level folder name, got {volume!r}")
     update_source = resolve_update_source(update if update is not None else options.get("update"),
                                           output.name, project)
     update_via = "git" if update_source.startswith(GIT_URL_PREFIXES) else "https" if update_source else ""
@@ -115,8 +115,8 @@ def build_bundle(project: Path, output: Path, update: str | bool | None = None) 
 
     detail("entry", entry)
     detail("python", requires_python or "any")
-    if data:
-        detail("data", f"{data}/ {paint('2', '(kept between updates)')}")
+    if volume:
+        detail("volume", f"{volume}/ {paint('2', '(kept between updates)')}")
     if update_source:
         mode = {"1": "installs without asking", "0": "off by default", "": "asks first"}[auto_update]
         detail("update", f"{update_source} {paint('2', f'({update_via}, {mode})')}")
@@ -132,7 +132,7 @@ def build_bundle(project: Path, output: Path, update: str | bool | None = None) 
         payload = pack(project, files)
 
     info = {
-        "name": name, "version": version, "entry": entry, "data": data,
+        "name": name, "version": version, "entry": entry, "volume": volume,
         "update": update_source, "update_via": update_via, "auto_update": auto_update,
         "repo_dir": git(project, "rev-parse", "--show-prefix").strip() if update_via == "git" else "",
         "zuv": __version__, "sha": hashlib.sha256(payload).hexdigest()[:16],
